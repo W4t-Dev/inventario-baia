@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+dados/*.db
+.streamlit/secrets.toml
