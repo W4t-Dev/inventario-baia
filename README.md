@@ -1,5 +1,7 @@
 # Inventário de Baia
 
+**[Ver o app funcionando](https://inventario-baia-ljjkck46qkkvpqb5hgkftc.streamlit.app/)**
+
 Trabalho com classificação de materiais em siderurgia e convivo com um
 problema simples de explicar e difícil de resolver: quanto de sucata tem
 dentro de cada baia?
