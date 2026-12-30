@@ -56,6 +56,35 @@ enchimento, formato do monte, densidade usada e peso estimado. A aba de históri
 evolução do peso ao longo do tempo e a tabela das medições. As medições de
 exemplo que já vêm no app são simuladas e estão marcadas como simuladas.
 
+## Calibração com pesagem real
+
+Estimativa boa é estimativa conferida. Quando a baia é esvaziada e o
+material sai pesado na balança, dá para confrontar o peso real com o que
+o app tinha estimado para aquele material. Esse confronto tem nome no
+mundo de inventário: reconciliação.
+
+Na aba Calibração, você registra a pesagem real junto da estimativa —
+escolhendo uma medição já salva ou informando os valores. O app calcula
+o erro em toneladas e em percentual, guarda o histórico e mostra duas
+coisas que importam:
+
+- o viés: se a estimativa erra sempre para o mesmo lado, o problema não
+  é o olho de quem mediu, é um parâmetro errado — quase sempre a
+  densidade aparente;
+- a densidade calibrada: o valor que melhor explica as pesagens reais,
+  com o erro médio antes e depois do ajuste. Dá para aplicar na
+  estimativa com um clique ou continuar ajustando na mão.
+
+Com poucas calibrações, o app avisa que a sugestão ainda é fraca: uma
+pesagem só pode ter sido um monte fora do padrão. E a densidade calibrada
+absorve também parte do erro do fator de formato — ela calibra o
+conjunto, não a densidade pura do material.
+
+Nos exemplos simulados que vêm no app, a estimativa com densidade 0,80
+fica sistematicamente abaixo da balança; a calibração aponta densidade
+perto de 0,87 e o erro médio cai de cerca de 7,6% para menos de 1%.
+São números fictícios, só para mostrar o mecanismo funcionando.
+
 ## Como rodar
 
 ```bash
@@ -85,12 +114,9 @@ python -m unittest discover -s tests
 ## Para onde quero levar
 
 - Densidade por tipo de sucata, cadastrada e ajustável por material, em vez
-  de um valor único para tudo.
-- Calibração com pesagem de caminhão: cada carga que sai pesada da baia
-  corrige a densidade daquele material, e a estimativa vai ficando mais
-  perto do real com o tempo.
+  de um valor único para tudo — com a calibração separada por material.
 - Calibrar os fatores de formato com medição real, em vez de manter os
-  valores de partida.
+  valores de partida. Hoje a densidade calibrada absorve parte desse erro.
 - Perfil do monte: em vez de uma altura única e um fator, medir a altura
   em alguns pontos da baia (ou estimar por foto, de um ponto fixo, com
   OpenCV) para o volume acompanhar o formato real do monte.

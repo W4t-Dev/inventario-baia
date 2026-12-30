@@ -119,6 +119,111 @@ def estimar(
     )
 
 
+# --- Calibração com pesagem real -------------------------------------------
+#
+# Quando a baia é esvaziada e o material sai pesado na balança (caminhão),
+# dá para confrontar o peso real com o que a estimativa tinha dado. Esse
+# confronto é a reconciliação: ele mostra o erro, revela se a estimativa
+# erra sempre para o mesmo lado (viés) e permite recalibrar a densidade
+# aparente com dado real, em vez de manter o valor de partida para sempre.
+
+
+@dataclass
+class ResumoCalibracao:
+    total: int
+    erro_medio_t: float          # média de (estimado - real), em toneladas
+    vies_pct: float              # erro médio com sinal, em % do peso real
+    erro_medio_abs_pct: float    # erro médio absoluto, em % do peso real
+    densidade_calibrada: float | None
+    erro_medio_abs_pct_calibrado: float | None
+    confianca: str               # "fraca", "moderada" ou "boa"
+
+
+def erro_estimativa(peso_estimado_t: float, peso_real_t: float) -> tuple[float, float]:
+    """Erro da estimativa contra a pesagem real.
+
+    Retorna (erro em toneladas, erro em % do peso real), com sinal:
+    positivo = a estimativa passou do real (superestimou);
+    negativo = ficou abaixo (subestimou).
+    """
+    if peso_estimado_t <= 0 or peso_real_t <= 0:
+        raise ValueError("Peso estimado e peso real devem ser positivos.")
+    erro_t = peso_estimado_t - peso_real_t
+    return erro_t, erro_t / peso_real_t * 100.0
+
+
+def densidade_calibrada(calibracoes: list[dict]) -> float | None:
+    """Densidade que melhor explica as pesagens reais.
+
+    Como peso = volume x densidade, a densidade que minimiza o erro
+    quadrático entre estimado e real é soma(volume x real) / soma(volume²).
+    Ela absorve também parte do erro do fator de formato: se o monte
+    ocupa mais da caixa do que o fator supõe, a densidade calibrada sobe
+    para compensar. É uma calibração do conjunto, não da densidade pura.
+    """
+    soma_vr = 0.0
+    soma_vv = 0.0
+    for c in calibracoes:
+        volume = c.get("volume_m3") or 0.0
+        real = c.get("peso_real_t") or 0.0
+        if volume > 0 and real > 0:
+            soma_vr += volume * real
+            soma_vv += volume * volume
+    if soma_vv <= 0:
+        return None
+    return soma_vr / soma_vv
+
+
+def _confianca(total: int) -> str:
+    if total < 3:
+        return "fraca"
+    if total < 6:
+        return "moderada"
+    return "boa"
+
+
+def analisar_calibracoes(calibracoes: list[dict]) -> ResumoCalibracao:
+    """Resume o histórico de calibrações: erro, viés e densidade sugerida.
+
+    Cada calibração é um dict com peso_estimado_t, peso_real_t e
+    volume_m3. Com poucas calibrações a sugestão é fraca — uma pesagem
+    só pode ter sido um monte fora do padrão.
+    """
+    validas = [
+        c for c in calibracoes
+        if (c.get("peso_estimado_t") or 0) > 0 and (c.get("peso_real_t") or 0) > 0
+    ]
+    total = len(validas)
+    if total == 0:
+        return ResumoCalibracao(0, 0.0, 0.0, 0.0, None, None, "fraca")
+
+    erros = [erro_estimativa(c["peso_estimado_t"], c["peso_real_t"]) for c in validas]
+    erro_medio_t = sum(e[0] for e in erros) / total
+    vies_pct = sum(e[1] for e in erros) / total
+    erro_abs_pct = sum(abs(e[1]) for e in erros) / total
+
+    calibrada = densidade_calibrada(validas)
+    erro_calibrado = None
+    if calibrada is not None:
+        erros_cal = [
+            abs(erro_estimativa(c["volume_m3"] * calibrada, c["peso_real_t"])[1])
+            for c in validas
+            if (c.get("volume_m3") or 0) > 0
+        ]
+        if erros_cal:
+            erro_calibrado = sum(erros_cal) / len(erros_cal)
+
+    return ResumoCalibracao(
+        total=total,
+        erro_medio_t=erro_medio_t,
+        vies_pct=vies_pct,
+        erro_medio_abs_pct=erro_abs_pct,
+        densidade_calibrada=calibrada,
+        erro_medio_abs_pct_calibrado=erro_calibrado,
+        confianca=_confianca(total),
+    )
+
+
 def formatar_numero_br(valor: float | None, casas: int = 1) -> str:
     """1234.5 -> '1.234,5'. None/NaN viram '—'."""
     if valor is None or (isinstance(valor, float) and math.isnan(valor)):

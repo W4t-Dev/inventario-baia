@@ -17,6 +17,8 @@ from app.logica import (
     FORMATO_PADRAO,
     INCERTEZA_PADRAO_PCT,
     ROTULOS_FORMATO,
+    analisar_calibracoes,
+    erro_estimativa,
     estimar,
     formatar_faixa_br,
     formatar_numero_br,
@@ -53,7 +55,9 @@ st.markdown('<span class="selo">Dados simulados — projeto de portfólio</span>
 
 conexao = banco.conectar()
 
-aba_estimar, aba_historico = st.tabs(["Estimar", "Histórico"])
+aba_estimar, aba_historico, aba_calibracao = st.tabs(
+    ["Estimar", "Histórico", "Calibração"]
+)
 
 with aba_estimar:
     st.subheader("A baia")
@@ -89,8 +93,11 @@ with aba_estimar:
 
     st.subheader("O material")
     col4, col5 = st.columns(2)
+    if "densidade_input" not in st.session_state:
+        st.session_state["densidade_input"] = DENSIDADE_PADRAO
     densidade = col4.number_input(
-        "Densidade aparente (t/m³)", 0.1, 3.0, DENSIDADE_PADRAO, step=0.05,
+        "Densidade aparente (t/m³)", 0.1, 3.0, step=0.01,
+        key="densidade_input",
         help="Sucata tem muito vazio entre as peças. Material leve e "
              "volumoso fica abaixo de 0,8; sucata pesada, acima.",
     )
@@ -199,3 +206,187 @@ with aba_historico:
             "demonstração. As que você registra ficam salvas neste aparelho/"
             "sessão do app."
         )
+
+with aba_calibracao:
+    st.subheader("Calibração com pesagem real")
+    st.write(
+        "Quando a baia é esvaziada e o material sai pesado na balança, "
+        "dá para confrontar o peso real com o que a estimativa tinha "
+        "dado. Esse confronto — a reconciliação — mostra o erro, revela "
+        "se a estimativa erra sempre para o mesmo lado e recalibra a "
+        "densidade com dado real, em vez de manter o valor de partida."
+    )
+
+    calibracoes = banco.listar_calibracoes(conexao)
+    resumo = analisar_calibracoes(calibracoes)
+    simuladas = sum(1 for c in calibracoes if c["simulado"])
+
+    if resumo.total:
+        col_a, col_b, col_c = st.columns(3)
+        with col_a:
+            st.markdown(
+                f'<div class="cartao"><div class="rotulo">Viés médio</div>'
+                f'<div class="valor">{formatar_numero_br(resumo.vies_pct)}%</div>'
+                f'<div class="detalhe">{"subestimando" if resumo.vies_pct < 0 else "superestimando"} '
+                f'em {resumo.total} calibrações</div></div>',
+                unsafe_allow_html=True,
+            )
+        with col_b:
+            st.markdown(
+                f'<div class="cartao"><div class="rotulo">Erro médio</div>'
+                f'<div class="valor">{formatar_numero_br(resumo.erro_medio_abs_pct)}%</div>'
+                f'<div class="detalhe">em módulo, contra a pesagem real</div></div>',
+                unsafe_allow_html=True,
+            )
+        with col_c:
+            st.markdown(
+                f'<div class="cartao"><div class="rotulo">Densidade calibrada</div>'
+                f'<div class="valor">{formatar_numero_br(resumo.densidade_calibrada, 2)} t/m³</div>'
+                f'<div class="detalhe">confiança {resumo.confianca}</div></div>',
+                unsafe_allow_html=True,
+            )
+
+        if resumo.densidade_calibrada:
+            st.info(
+                f"Densidade atual {formatar_numero_br(densidade, 2)} → "
+                f"calibrada {formatar_numero_br(resumo.densidade_calibrada, 2)} t/m³ "
+                f"(base: {resumo.total} calibrações"
+                + (f", {simuladas} simuladas de exemplo" if simuladas else "")
+                + f"; erro médio cairia de "
+                f"{formatar_numero_br(resumo.erro_medio_abs_pct)}% para "
+                f"{formatar_numero_br(resumo.erro_medio_abs_pct_calibrado)}%)."
+            )
+            if resumo.confianca == "fraca":
+                st.warning(
+                    "Com poucas calibrações a sugestão ainda é fraca: uma "
+                    "pesagem só pode ter sido um monte fora do padrão. "
+                    "Junte mais pesagens antes de confiar no ajuste."
+                )
+            st.button(
+                "Aplicar densidade calibrada na estimativa",
+                on_click=lambda: st.session_state.update(
+                    densidade_input=round(resumo.densidade_calibrada, 2)
+                ),
+                help="Troca a densidade da aba Estimar pelo valor "
+                     "calibrado. Você continua podendo ajustar na mão.",
+            )
+
+        st.subheader("Erro da estimativa por calibração (%)")
+        st.line_chart(
+            {c["data"]: c["erro_pct"] for c in calibracoes}, height=240
+        )
+        st.caption(
+            "Negativo: a estimativa ficou abaixo da pesagem real. "
+            "Pontos sempre do mesmo lado indicam viés — é o que a "
+            "densidade calibrada corrige."
+        )
+
+        st.subheader("Calibrações registradas")
+        st.dataframe(
+            [
+                {
+                    "Data": c["data"],
+                    "Baia": c["baia"],
+                    "Estimado (t)": formatar_numero_br(c["peso_estimado_t"]),
+                    "Real balança (t)": formatar_numero_br(c["peso_real_t"]),
+                    "Erro (t)": formatar_numero_br(c["erro_t"]),
+                    "Erro (%)": formatar_numero_br(c["erro_pct"]),
+                    "Origem": "simulado" if c["simulado"] else "registrado",
+                }
+                for c in reversed(calibracoes)
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.subheader("Registrar calibração")
+    st.write(
+        "A baia foi esvaziada e pesada? Informe o peso real da balança e "
+        "a estimativa que o app tinha dado para aquele material."
+    )
+    modo_cal = st.radio(
+        "Origem da estimativa",
+        ["Medição registrada", "Informar valores"],
+        horizontal=True,
+    )
+    medicoes_cal = banco.listar(conexao)
+    medicao_escolhida = None
+    if modo_cal == "Medição registrada" and medicoes_cal:
+        rotulos = {
+            m["id"]: (
+                f'{m["data"]} · {m["baia"]} · estimado '
+                f'{formatar_numero_br(m["peso_central_t"])} t'
+            )
+            for m in medicoes_cal
+        }
+        id_escolhido = st.selectbox(
+            "Medição correspondente",
+            list(rotulos),
+            index=len(rotulos) - 1,
+            format_func=lambda i: rotulos[i],
+        )
+        medicao_escolhida = next(m for m in medicoes_cal if m["id"] == id_escolhido)
+        baia_cal = medicao_escolhida["baia"]
+        volume_cal = medicao_escolhida["volume_m3"]
+        densidade_cal = medicao_escolhida["densidade_t_m3"]
+        estimado_cal = medicao_escolhida["peso_central_t"]
+        st.caption(
+            f'Estimativa da medição: {formatar_numero_br(estimado_cal)} t '
+            f'(volume {formatar_numero_br(volume_cal)} m³, densidade '
+            f'{formatar_numero_br(densidade_cal, 2)} t/m³).'
+        )
+    else:
+        if modo_cal == "Medição registrada":
+            st.info("Nenhuma medição registrada ainda — informe os valores.")
+        col_d, col_e = st.columns(2)
+        baia_cal = col_d.text_input("Baia da calibração", "Baia 1")
+        estimado_cal = col_e.number_input(
+            "Peso estimado pelo app (t)", 0.0, 100000.0, 816.0, step=1.0
+        )
+        col_f, col_g = st.columns(2)
+        volume_cal = col_f.number_input(
+            "Volume estimado (m³)", 0.0, 100000.0, 1020.0, step=1.0
+        )
+        densidade_cal = col_g.number_input(
+            "Densidade usada (t/m³)", 0.1, 3.0, DENSIDADE_PADRAO, step=0.01
+        )
+    col_h, col_i = st.columns(2)
+    data_cal = col_h.date_input("Data da pesagem", date.today(), key="data_cal")
+    peso_real_cal = col_i.number_input(
+        "Peso real na balança (t)", 0.0, 100000.0, 0.0, step=1.0,
+        help="Soma das pesagens dos caminhões que esvaziaram a baia.",
+    )
+    if st.button("Registrar calibração", type="primary"):
+        if peso_real_cal <= 0 or estimado_cal <= 0 or volume_cal <= 0:
+            st.error(
+                "Confira os valores: peso real, peso estimado e volume "
+                "precisam ser maiores que zero."
+            )
+        else:
+            erro_t, erro_pct = erro_estimativa(estimado_cal, peso_real_cal)
+            banco.registrar_calibracao(
+                conexao,
+                data=data_cal.isoformat(),
+                baia=(baia_cal or "Baia 1").strip() or "Baia 1",
+                volume_m3=volume_cal,
+                densidade_usada=densidade_cal,
+                peso_estimado_t=estimado_cal,
+                peso_real_t=peso_real_cal,
+                medicao_id=medicao_escolhida["id"] if medicao_escolhida else None,
+            )
+            st.success(
+                f"Calibração registrada: erro de "
+                f"{formatar_numero_br(erro_t)} t "
+                f"({formatar_numero_br(erro_pct)}%)."
+            )
+            if abs(erro_pct) > 50:
+                st.warning(
+                    "Erro acima de 50% — confira se a pesagem corresponde "
+                    "mesmo ao material estimado (baia certa, sem entrada "
+                    "ou saída no meio)."
+                )
+            st.rerun()
+    st.caption(
+        "As calibrações marcadas como simulado são exemplos fictícios. "
+        "Nenhum dado real de operação entra neste app público."
+    )

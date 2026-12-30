@@ -26,6 +26,20 @@ _EXEMPLOS = [
 ]
 
 
+# Calibrações fictícias de exemplo: a estimativa usou densidade 0,80 e a
+# pesagem real saiu sistematicamente acima — sinal de que a densidade
+# aparente desse material é maior, perto de 0,87. É esse viés que a
+# calibração detecta e corrige.
+# (dias atrás, baia, volume m3, densidade usada, peso estimado t, peso real t)
+_CALIBRACOES_EXEMPLO = [
+    (30, "Baia 1", 765.0, 0.80, 612.0, 665.0),
+    (23, "Baia 1", 935.0, 0.80, 748.0, 812.0),
+    (16, "Baia 1", 850.0, 0.80, 680.0, 728.0),
+    (9, "Baia 1", 986.0, 0.80, 788.8, 866.0),
+    (2, "Baia 1", 1054.0, 0.80, 843.2, 905.0),
+]
+
+
 def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +59,23 @@ def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
             peso_central_t REAL NOT NULL,
             peso_min_t REAL NOT NULL,
             peso_max_t REAL NOT NULL,
+            simulado INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conexao.execute(
+        """
+        CREATE TABLE IF NOT EXISTS calibracoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            data TEXT NOT NULL,
+            baia TEXT NOT NULL,
+            medicao_id INTEGER,
+            volume_m3 REAL NOT NULL,
+            densidade_usada REAL NOT NULL,
+            peso_estimado_t REAL NOT NULL,
+            peso_real_t REAL NOT NULL,
+            erro_t REAL NOT NULL,
+            erro_pct REAL NOT NULL,
             simulado INTEGER NOT NULL DEFAULT 0
         )
         """
@@ -74,6 +105,22 @@ def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
                 ),
             )
         conexao.commit()
+    total_cal = conexao.execute("SELECT COUNT(*) FROM calibracoes").fetchone()[0]
+    if total_cal == 0:
+        hoje = date.today()
+        for dias, baia, vol, dens, estimado, real in _CALIBRACOES_EXEMPLO:
+            erro_t = estimado - real
+            conexao.execute(
+                "INSERT INTO calibracoes (data, baia, medicao_id, volume_m3,"
+                " densidade_usada, peso_estimado_t, peso_real_t, erro_t,"
+                " erro_pct, simulado) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1)",
+                (
+                    (hoje - timedelta(days=dias)).isoformat(),
+                    baia, vol, dens, estimado, real,
+                    round(erro_t, 2), round(erro_t / real * 100, 2),
+                ),
+            )
+        conexao.commit()
     return conexao
 
 
@@ -97,5 +144,35 @@ def listar(conexao, baia: str | None = None) -> list[dict]:
     else:
         linhas = conexao.execute(
             "SELECT * FROM medicoes ORDER BY data, id"
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def registrar_calibracao(conexao, *, data, baia, volume_m3, densidade_usada,
+                         peso_estimado_t, peso_real_t, medicao_id=None):
+    """Grava o confronto estimativa x pesagem real (reconciliação)."""
+    if min(volume_m3, densidade_usada, peso_estimado_t, peso_real_t) <= 0:
+        raise ValueError("Volume, densidade e pesos devem ser positivos.")
+    erro_t = peso_estimado_t - peso_real_t
+    conexao.execute(
+        "INSERT INTO calibracoes (data, baia, medicao_id, volume_m3,"
+        " densidade_usada, peso_estimado_t, peso_real_t, erro_t, erro_pct,"
+        " simulado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        (data, baia, medicao_id, volume_m3, densidade_usada,
+         peso_estimado_t, peso_real_t, round(erro_t, 2),
+         round(erro_t / peso_real_t * 100, 2)),
+    )
+    conexao.commit()
+
+
+def listar_calibracoes(conexao, baia: str | None = None) -> list[dict]:
+    if baia:
+        linhas = conexao.execute(
+            "SELECT * FROM calibracoes WHERE baia = ? ORDER BY data, id",
+            (baia,),
+        ).fetchall()
+    else:
+        linhas = conexao.execute(
+            "SELECT * FROM calibracoes ORDER BY data, id"
         ).fetchall()
     return [dict(linha) for linha in linhas]
