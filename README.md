@@ -20,6 +20,14 @@ uma medição e outra.
 
 ## Como funciona
 
+A tela principal é um passo a passo simples, pensado para usar no
+celular, no pátio, com qualquer idade: 1) qual é o material, 2) quanto
+a baia está cheia, 3) qual é o formato do monte — com desenho de cada
+formato — e 4) o resultado, com o peso estimado em fonte grande, como
+faixa ("entre X e Y toneladas"). Letra maior, botões grandes e poucos
+campos por vez: medidas da baia, densidade e margem ficam recolhidos
+nos Ajustes, para quem quiser mexer.
+
 A baia é um retângulo de 10 x 25 x 8 metros (as medidas são editáveis):
 o volume da caixa é largura x comprimento x altura do material. Você
 informa quanto ela está cheia, de dois jeitos:
