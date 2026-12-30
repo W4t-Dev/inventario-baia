@@ -1,8 +1,9 @@
 """Lógica de estimativa de inventário de sucata em baia.
 
-A baia é um retângulo (prisma retangular) de 10 x 25 x 8 m: o volume da
-caixa é largura x comprimento x altura do material, com a altura vindo do
-percentual de enchimento (percentual x 8 m) ou informada direto em metros.
+A baia é um retângulo de 10 x 25 x 8 m. Ocupação e altura são coisas
+separadas: o material pode cobrir só 25% do chão e mesmo assim formar um
+monte de 5 m de altura. Por isso o volume da caixa é área do chão
+(largura x comprimento) x percentual do chão ocupado x altura do monte.
 
 Mas o monte dentro da baia raramente é um bloco: ele forma cume ou cone e
 deixa canto vazio. Por isso o volume da caixa recebe um fator de correção
@@ -35,6 +36,7 @@ ROTULOS_FORMATO = {
     "cone": "Cone (pico no meio)",
 }
 FORMATO_PADRAO = "cume"
+VERSAO_MODELO = 2  # ocupação do chão e altura do monte separados
 
 
 @dataclass
@@ -44,10 +46,15 @@ class Estimativa:
     peso_min_t: float
     peso_max_t: float
     altura_m: float
-    percentual: float
+    ocupacao_pct: float = 100.0
     formato: str = FORMATO_PADRAO
     fator_formato: float = FATORES_FORMATO[FORMATO_PADRAO]
     volume_caixa_m3: float = 0.0
+
+    @property
+    def percentual(self) -> float:
+        """Compatibilidade: percentual agora é a ocupação do chão."""
+        return self.ocupacao_pct
 
 
 def volume_baia(largura_m: float, comprimento_m: float, altura_m: float) -> float:
@@ -73,17 +80,21 @@ def estimar(
     largura_m: float = 10.0,
     comprimento_m: float = 25.0,
     altura_parede_m: float = 8.0,
-    percentual: float | None = None,
+    ocupacao_pct: float | None = None,
     altura_monte_m: float | None = None,
     densidade_t_m3: float = DENSIDADE_PADRAO,
     incerteza_pct: float = INCERTEZA_PADRAO_PCT,
     formato: str = FORMATO_PADRAO,
+    percentual: float | None = None,
 ) -> Estimativa:
     """Estima volume e faixa de peso do monte na baia.
 
-    Informe percentual de enchimento OU altura do monte em metros.
-    O volume retangular da baia é corrigido pelo fator do formato do
-    monte (topo plano 1,00, cume 0,85, cone 0,70).
+    Ocupação do chão e altura do monte são independentes: 25% do chão
+    ocupado com monte de 5 m é um caso normal de operação. Informe
+    ocupacao_pct e altura_monte_m. Só altura = chão todo ocupado.
+    O parâmetro antigo percentual (enchimento em % da parede, com o
+    chão todo ocupado) continua aceito por compatibilidade.
+    Volume = área do chão x ocupação x altura x fator de formato.
     """
     if formato not in FATORES_FORMATO:
         raise ValueError(f"Formato de monte desconhecido: {formato!r}.")
@@ -92,16 +103,21 @@ def estimar(
     if not 0 <= incerteza_pct < 100:
         raise ValueError("Incerteza deve estar entre 0 e 100%.")
 
-    if altura_monte_m is None:
-        if percentual is None:
-            raise ValueError("Informe o percentual ou a altura do monte.")
+    if ocupacao_pct is None and percentual is not None and altura_monte_m is None:
+        # Modelo antigo: percentual era a altura em % da parede.
         altura = altura_por_percentual(altura_parede_m, percentual)
-        pct = percentual
+        ocupacao = 100.0
     else:
+        if ocupacao_pct is None and altura_monte_m is None:
+            raise ValueError("Informe a ocupação do chão e a altura do monte.")
+        ocupacao = 100.0 if ocupacao_pct is None else ocupacao_pct
+        if not 0 <= ocupacao <= 100:
+            raise ValueError("Ocupação do chão deve estar entre 0 e 100%.")
+        if altura_monte_m is None:
+            raise ValueError("Informe a altura do monte em metros.")
         altura = max(0.0, min(altura_monte_m, altura_parede_m))
-        pct = percentual_por_altura(altura_parede_m, altura)
 
-    volume_caixa = volume_baia(largura_m, comprimento_m, altura)
+    volume_caixa = volume_baia(largura_m, comprimento_m, altura) * ocupacao / 100.0
     fator = FATORES_FORMATO[formato]
     volume = volume_caixa * fator
     central = volume * densidade_t_m3
@@ -112,7 +128,7 @@ def estimar(
         peso_min_t=central - margem,
         peso_max_t=central + margem,
         altura_m=altura,
-        percentual=pct,
+        ocupacao_pct=ocupacao,
         formato=formato,
         fator_formato=fator,
         volume_caixa_m3=volume_caixa,

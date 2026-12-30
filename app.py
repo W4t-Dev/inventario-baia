@@ -1,8 +1,8 @@
 """Inventário de Baia — estimativa rápida de sucata em baia.
 
 Interface guiada em passos, pensada para usar no celular, no pátio,
-com qualquer idade: escolher o material, dizer quanto a baia está
-cheia, escolher o formato do monte e ler o peso estimado como faixa.
+com qualquer idade: escolher o material, dizer quanto do chão está
+ocupado e a altura do monte, escolher o formato do monte e ler o peso estimado como faixa.
 
 A baia é um retângulo de 10 x 25 x 8 m, o volume da caixa recebe o
 fator de correção do formato do monte (topo plano, cume ou cone) e o
@@ -14,6 +14,15 @@ from datetime import date
 import streamlit as st
 
 from app import banco
+from app import logica as _logica
+
+if getattr(_logica, "VERSAO_MODELO", 1) < 2:
+    # Streamlit Cloud pode manter módulo antigo em memória após deploy.
+    import importlib
+
+    banco = importlib.reload(banco)
+    _logica = importlib.reload(_logica)
+
 from app.logica import (
     DENSIDADE_PADRAO,
     FATORES_FORMATO,
@@ -27,7 +36,7 @@ from app.logica import (
     formatar_numero_br,
 )
 
-VERSAO_APP = "v1.1 · interface simplificada"
+VERSAO_APP = "v1.2 · ocupação e altura separados"
 
 st.set_page_config(page_title="Inventário de Baia", page_icon="🏗️", layout="centered")
 
@@ -114,28 +123,11 @@ conexao = banco.conectar()
 # Valores guardados entre os passos (a parede fica nos Ajustes, mas a
 # altura do monte precisa dela já no passo 2).
 st.session_state.setdefault("parede_m", 8.0)
-st.session_state.setdefault("enchimento_pct", 60)
+st.session_state.setdefault("ocupacao_pct", 100)
 st.session_state.setdefault(
     "altura_monte_m", st.session_state["parede_m"] * 0.60
 )
 st.session_state.setdefault("densidade_input", DENSIDADE_PADRAO)
-
-
-def _pct_para_altura() -> None:
-    st.session_state["altura_monte_m"] = round(
-        st.session_state["parede_m"] * st.session_state["enchimento_pct"] / 100.0, 2
-    )
-
-
-def _altura_para_pct() -> None:
-    parede = st.session_state["parede_m"] or 8.0
-    st.session_state["enchimento_pct"] = int(
-        round(min(100.0, st.session_state["altura_monte_m"] / parede * 100.0))
-    )
-
-
-def _parede_mudou() -> None:
-    _pct_para_altura()
 
 
 aba_estimar, aba_historico, aba_calibracao = st.tabs(
@@ -175,22 +167,22 @@ with aba_estimar:
         "tonelada. Dá para ajustar nos Ajustes, no fim da página."
     )
 
-    passo(2, "Quanto a baia está cheia?",
-          "Compare o monte com a parede da baia e arraste a barra. "
-          "Se preferir, ajuste direto pela altura em metros — os dois "
-          "andam juntos.")
+    passo(2, "Quanto do chão está ocupado? E qual a altura do monte?",
+          "São duas coisas separadas: a baia pode ter material em só "
+          "25% do chão, mas com um monte de 5 metros de altura. "
+          "Responda as duas perguntas olhando para a baia.")
     parede = float(st.session_state["parede_m"])
-    percentual = st.slider(
-        "Baia cheia em (%)", 0, 100, step=5,
-        key="enchimento_pct", on_change=_pct_para_altura,
+    ocupacao = st.slider(
+        "Quanto do chão da baia está ocupado? (%)", 0, 100, step=5,
+        key="ocupacao_pct",
     )
     altura = st.slider(
-        "Ou altura do monte (m)", 0.0, parede, step=0.1,
-        key="altura_monte_m", on_change=_altura_para_pct,
+        "Qual a altura do monte? (m)", 0.0, parede, step=0.1,
+        key="altura_monte_m",
     )
     st.markdown(
-        f'<div class="ajuda" style="margin-left:0">Baia '
-        f"<strong>{formatar_numero_br(percentual, 0)}% cheia</strong> — "
+        f'<div class="ajuda" style="margin-left:0">Material em '
+        f"<strong>{formatar_numero_br(ocupacao, 0)}% do chão</strong>, "
         f"monte com cerca de <strong>{formatar_numero_br(altura)} m</strong> "
         f"de altura (parede de {formatar_numero_br(parede)} m).</div>",
         unsafe_allow_html=True,
@@ -258,7 +250,7 @@ with aba_estimar:
         )
         parede_ajuste = col3.number_input(
             "Altura da parede (m)", 1.0, 20.0, step=0.5,
-            key="parede_m", on_change=_parede_mudou,
+            key="parede_m",
         )
         col4, col5 = st.columns(2)
         densidade = col4.number_input(
@@ -278,8 +270,8 @@ with aba_estimar:
         largura_m=largura,
         comprimento_m=comprimento,
         altura_parede_m=float(parede_ajuste),
-        percentual=float(percentual),
-        altura_monte_m=None,
+        ocupacao_pct=float(ocupacao),
+        altura_monte_m=float(altura),
         densidade_t_m3=densidade,
         incerteza_pct=incerteza,
         formato=formato,
@@ -313,7 +305,7 @@ with aba_estimar:
             conexao,
             data=data_medicao.isoformat(),
             baia=nome_baia.strip() or "Baia 1",
-            percentual=resultado.percentual,
+            ocupacao_pct=resultado.ocupacao_pct,
             altura_m=resultado.altura_m,
             formato=resultado.formato,
             densidade_t_m3=densidade,
@@ -398,7 +390,8 @@ with aba_historico:
                     "Data": m["data"],
                     "Baia": m["baia"],
                     "Material": m.get("material") or "—",
-                    "Enchimento (%)": formatar_numero_br(m["percentual"], 0),
+                    "Chão ocupado (%)": formatar_numero_br(m.get("ocupacao_pct"), 0),
+                    "Altura do monte (m)": formatar_numero_br(m["altura_m"]),
                     "Formato": ROTULOS_FORMATO.get(m.get("formato"), "—"),
                     "Peso de 1 m³ (t)": formatar_numero_br(m["densidade_t_m3"], 2),
                     "Volume (m³)": formatar_numero_br(m["volume_m3"]),

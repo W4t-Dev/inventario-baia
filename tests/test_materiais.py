@@ -78,3 +78,32 @@ class TestCalibracaoPorMaterial(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOcupacaoAlturaNoBanco(unittest.TestCase):
+    def test_registra_ocupacao_e_altura_separados(self):
+        import tempfile
+        from pathlib import Path as _P
+        from app import banco as _banco
+        from app.logica import estimar as _estimar
+        with tempfile.TemporaryDirectory() as tmp:
+            conexao = _banco.conectar(_P(tmp) / "teste.db")
+            r = _estimar(ocupacao_pct=25, altura_monte_m=5, formato="cume",
+                         densidade_t_m3=1.0)
+            _banco.registrar(
+                conexao, data="2026-12-30", baia="Baia 1",
+                ocupacao_pct=r.ocupacao_pct, altura_m=r.altura_m,
+                formato=r.formato, densidade_t_m3=1.0,
+                volume_m3=r.volume_m3, peso_central_t=r.peso_central_t,
+                peso_min_t=r.peso_min_t, peso_max_t=r.peso_max_t,
+                material="Shredder (sucata triturada)",
+            )
+            ultima = _banco.listar(conexao)[-1]
+            self.assertEqual(ultima["ocupacao_pct"], 25.0)
+            self.assertEqual(ultima["altura_m"], 5.0)
+            self.assertAlmostEqual(ultima["volume_m3"], 265.625)
+            # exemplos antigos migrados: chão todo ocupado
+            self.assertTrue(all(
+                m["ocupacao_pct"] == 100.0
+                for m in _banco.listar(conexao) if m["simulado"]
+            ))

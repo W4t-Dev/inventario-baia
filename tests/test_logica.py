@@ -38,16 +38,19 @@ class TestGeometria(unittest.TestCase):
         self.assertAlmostEqual(r.peso_min_t, 652.8)
         self.assertAlmostEqual(r.peso_max_t, 979.2)
 
-    def test_altura_equivale_percentual(self):
+    def test_altura_equivale_percentual_antigo(self):
+        # compatibilidade: percentual antigo = altura em % da parede,
+        # chão todo ocupado
         por_altura = estimar(altura_monte_m=4.0, formato="cume")
         por_pct = estimar(percentual=50, formato="cume")
         self.assertEqual(por_altura.volume_m3, por_pct.volume_m3)
-        self.assertEqual(por_altura.percentual, 50.0)
+        self.assertEqual(por_altura.ocupacao_pct, 100.0)
+        self.assertEqual(por_pct.ocupacao_pct, 100.0)
 
     def test_altura_acima_da_parede_e_limitada(self):
         r = estimar(altura_monte_m=20)
         self.assertEqual(r.altura_m, 8.0)
-        self.assertEqual(r.percentual, 100.0)
+        self.assertEqual(r.ocupacao_pct, 100.0)
 
     def test_baia_vazia(self):
         r = estimar(percentual=0)
@@ -128,3 +131,37 @@ class TestFormatacaoBR(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOcupacaoEAlturaSeparados(unittest.TestCase):
+    def test_caso_da_operacao_25_por_cento_5_metros(self):
+        # 25% do chão, monte de 5 m, cume:
+        # 10 x 25 x 0,25 x 5 x 0,85 = 265,625 m3
+        r = estimar(ocupacao_pct=25, altura_monte_m=5, formato="cume")
+        self.assertAlmostEqual(r.volume_caixa_m3, 312.5)
+        self.assertAlmostEqual(r.volume_m3, 265.625)
+        self.assertEqual(r.ocupacao_pct, 25.0)
+        self.assertEqual(r.altura_m, 5.0)
+
+    def test_baia_cheia_igual_modelo_anterior(self):
+        r = estimar(ocupacao_pct=100, altura_monte_m=8, formato="topo_plano")
+        self.assertEqual(r.volume_m3, 2000.0)
+
+    def test_ocupacao_e_altura_independentes(self):
+        pouco_chao_alto = estimar(ocupacao_pct=25, altura_monte_m=5)
+        muito_chao_baixo = estimar(ocupacao_pct=100, altura_monte_m=1.25)
+        self.assertAlmostEqual(pouco_chao_alto.volume_m3,
+                               muito_chao_baixo.volume_m3)
+        self.assertNotEqual(pouco_chao_alto.ocupacao_pct,
+                            muito_chao_baixo.ocupacao_pct)
+
+    def test_so_altura_assume_chao_todo(self):
+        r = estimar(altura_monte_m=4.0, formato="topo_plano")
+        self.assertEqual(r.ocupacao_pct, 100.0)
+        self.assertEqual(r.volume_m3, 1000.0)
+
+    def test_ocupacao_sem_altura_erro(self):
+        with self.assertRaises(ValueError):
+            estimar(ocupacao_pct=25)
+        with self.assertRaises(ValueError):
+            estimar(ocupacao_pct=150, altura_monte_m=5)

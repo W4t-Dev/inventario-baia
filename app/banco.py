@@ -28,7 +28,8 @@ _MATERIAIS_EXEMPLO = [
 # Medições fictícias só para demonstração: baia 10 x 25 x 8 m, monte em
 # cume (fator 0,85 sobre o volume retangular), faixa ±20%, materiais
 # variados com a densidade de cada tipo.
-# (dias atrás, baia, percentual, formato, material, densidade, volume m3)
+# (dias atrás, baia, altura em % da parede, formato, material, densidade,
+#  volume m3) — exemplos com o chão todo ocupado (ocupação 100%)
 _EXEMPLOS = [
     (35, "Baia 1", 45, "cume", "Shredder (sucata triturada)", 1.00, 765.0),
     (28, "Baia 2", 55, "cume", "Sucata mista / leve", 0.60, 935.0),
@@ -109,6 +110,14 @@ def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
         colunas = {linha[1] for linha in conexao.execute(f"PRAGMA table_info({tabela})")}
         if tabela == "medicoes" and "formato" not in colunas:
             conexao.execute("ALTER TABLE medicoes ADD COLUMN formato TEXT")
+        if tabela == "medicoes" and "ocupacao_pct" not in colunas:
+            conexao.execute("ALTER TABLE medicoes ADD COLUMN ocupacao_pct REAL")
+            # Medição antiga: o percentual era a altura em % da parede e
+            # o chão era considerado todo ocupado. Marcar 100 preserva
+            # o volume já registrado sem inventar ocupação.
+            conexao.execute(
+                "UPDATE medicoes SET ocupacao_pct = 100 WHERE ocupacao_pct IS NULL"
+            )
         if "material" not in colunas:
             conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN material TEXT")
     if conexao.execute("SELECT COUNT(*) FROM materiais").fetchone()[0] == 0:
@@ -123,13 +132,14 @@ def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
         for dias, baia, pct, formato, material, dens, vol in _EXEMPLOS:
             central = vol * dens
             conexao.execute(
-                "INSERT INTO medicoes (data, baia, percentual, altura_m, formato,"
+                "INSERT INTO medicoes (data, baia, percentual, ocupacao_pct, altura_m, formato,"
                 " material, densidade_t_m3, volume_m3, peso_central_t, peso_min_t,"
-                " peso_max_t, simulado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                " peso_max_t, simulado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                 (
                     (hoje - timedelta(days=dias)).isoformat(),
                     baia,
                     pct,
+                    100.0,
                     round(8 * pct / 100, 2),
                     formato,
                     material,
@@ -160,14 +170,18 @@ def conectar(caminho: Path | str = CAMINHO_PADRAO) -> sqlite3.Connection:
     return conexao
 
 
-def registrar(conexao, *, data, baia, percentual, altura_m, formato,
+def registrar(conexao, *, data, baia, percentual=None, altura_m, formato,
               densidade_t_m3, volume_m3, peso_central_t, peso_min_t, peso_max_t,
-              material=None):
+              material=None, ocupacao_pct=None):
+    if ocupacao_pct is None:
+        ocupacao_pct = percentual if percentual is not None else 100.0
+    if percentual is None:
+        percentual = ocupacao_pct
     conexao.execute(
-        "INSERT INTO medicoes (data, baia, percentual, altura_m, formato,"
+        "INSERT INTO medicoes (data, baia, percentual, ocupacao_pct, altura_m, formato,"
         " material, densidade_t_m3, volume_m3, peso_central_t, peso_min_t,"
-        " peso_max_t, simulado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-        (data, baia, percentual, altura_m, formato, material, densidade_t_m3,
+        " peso_max_t, simulado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        (data, baia, percentual, ocupacao_pct, altura_m, formato, material, densidade_t_m3,
          volume_m3, peso_central_t, peso_min_t, peso_max_t),
     )
     conexao.commit()

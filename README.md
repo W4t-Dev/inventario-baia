@@ -21,20 +21,25 @@ uma medição e outra.
 ## Como funciona
 
 A tela principal é um passo a passo simples, pensado para usar no
-celular, no pátio, com qualquer idade: 1) qual é o material, 2) quanto
-a baia está cheia, 3) qual é o formato do monte — com desenho de cada
+celular, no pátio, com qualquer idade: 1) qual é o material, 2) quanto do chão está
+ocupado e qual a altura do monte, 3) qual é o formato do monte — com desenho de cada
 formato — e 4) o resultado, com o peso estimado em fonte grande, como
 faixa ("entre X e Y toneladas"). Letra maior, botões grandes e poucos
 campos por vez: medidas da baia, densidade e margem ficam recolhidos
 nos Ajustes, para quem quiser mexer.
 
-A baia é um retângulo de 10 x 25 x 8 metros (as medidas são editáveis):
-o volume da caixa é largura x comprimento x altura do material. Você
-informa quanto ela está cheia, de dois jeitos:
+A baia é um retângulo de 10 x 25 x 8 metros (as medidas são editáveis).
+Ocupação e altura são duas perguntas separadas, porque na operação elas
+não andam juntas: a baia pode ter material em só 25% do chão, mas com um
+monte de 5 metros de altura. Então você informa:
 
-- percentual de enchimento, comparando o monte com a parede — a altura do
-  material é o percentual vezes os 8 metros da parede;
-- ou a altura do monte direto, em metros.
+- quanto do chão da baia está ocupado, em percentual da área;
+- qual a altura do monte, em metros.
+
+O volume da caixa é a área do chão (10 x 25) vezes a ocupação vezes a
+altura do monte. Exemplo: 25% do chão com monte de 5 m em cume dá
+10 x 25 x 0,25 x 5 x 0,85 = 265,6 m³. E a baia cheia — 100% do chão,
+8 m de altura, topo plano — continua dando os mesmos 2.000 m³ de antes.
 
 Só que o monte dentro da baia raramente é um bloco: ele forma cume ou cone
 e deixa canto vazio. Por isso o volume da caixa recebe um fator de correção
@@ -48,10 +53,10 @@ Esses fatores são estimativas de partida, não medição. A ideia é calibrar
 com o tempo, comparando a estimativa com pesagem real e com a medição anual
 contratada.
 
-Exemplo: baia 60% cheia são 4,8 metros de altura e a caixa tem
-10 x 25 x 4,8 = 1.200 m³. Com o monte em cume, o volume corrigido é
-1.200 x 0,85 = 1.020 m³. Com densidade de 0,8 t/m³, o peso central é 816 t
-e a faixa, com margem de ±20%, vai de 652,8 a 979,2 t.
+Outro exemplo: chão todo ocupado com monte de 4,8 m em cume tem caixa de
+10 x 25 x 4,8 = 1.200 m³ e volume corrigido de 1.200 x 0,85 = 1.020 m³.
+Com densidade de 0,8 t/m³, o peso central é 816 t e a faixa, com margem
+de ±20%, vai de 652,8 a 979,2 t.
 
 Com o volume estimado, o app converte para peso usando a densidade aparente
 do material, em toneladas por metro cúbico. Como sai material diferente da
@@ -66,7 +71,7 @@ O resultado sai como faixa, com margem configurável (padrão de ±20%),
 porque um número único passaria uma precisão que a estimativa não tem.
 
 Cada medição pode ser salva num banco SQLite local, com data, baia,
-material, enchimento, formato do monte, densidade usada e peso estimado. A aba de histórico mostra a
+material, ocupação do chão, altura do monte, formato do monte, densidade usada e peso estimado. A aba de histórico mostra a
 evolução do peso ao longo do tempo e a tabela das medições. As medições de
 exemplo que já vêm no app são simuladas e estão marcadas como simuladas.
 
