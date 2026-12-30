@@ -18,6 +18,7 @@ from app.logica import (
     INCERTEZA_PADRAO_PCT,
     ROTULOS_FORMATO,
     analisar_calibracoes,
+    analisar_calibracoes_por_material,
     erro_estimativa,
     estimar,
     formatar_faixa_br,
@@ -92,14 +93,81 @@ with aba_estimar:
     )
 
     st.subheader("O material")
+    materiais = banco.listar_materiais(conexao)
+    densidades = {m["nome"]: m["densidade_padrao"] for m in materiais}
+    if "material_selecionado" not in st.session_state or \
+            st.session_state["material_selecionado"] not in densidades:
+        st.session_state["material_selecionado"] = (
+            materiais[0]["nome"] if materiais else None
+        )
+        if materiais:
+            st.session_state["densidade_input"] = densidades[
+                st.session_state["material_selecionado"]
+            ]
+
+    def _trocar_material():
+        nome = st.session_state.get("material_selecionado")
+        if nome in densidades:
+            st.session_state["densidade_input"] = densidades[nome]
+
+    material = st.selectbox(
+        "Tipo de material",
+        list(densidades) or ["(cadastre um tipo abaixo)"],
+        key="material_selecionado",
+        on_change=_trocar_material,
+        help="Cada tipo de sucata tem sua densidade aparente. Ao trocar "
+             "o tipo, a densidade abaixo muda para o padrão dele — e "
+             "continua ajustável na mão.",
+    )
+    with st.expander("Catálogo de materiais (editar tipos e densidades)"):
+        st.dataframe(
+            [
+                {
+                    "Material": m["nome"],
+                    "Densidade padrão (t/m³)": formatar_numero_br(
+                        m["densidade_padrao"], 2
+                    ),
+                }
+                for m in materiais
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.caption(
+            "Valores de partida genéricos, para calibrar com pesagem "
+            "real. Shredder (sucata triturada) costuma ficar entre 0,9 "
+            "e 1,2 t/m³; o padrão aqui é 1,00."
+        )
+        col_m1, col_m2 = st.columns(2)
+        nome_novo = col_m1.text_input(
+            "Nome do tipo (novo ou existente)", key="material_nome_novo"
+        )
+        densidade_nova = col_m2.number_input(
+            "Densidade padrão (t/m³)", 0.05, 3.0, 0.80, step=0.01,
+            key="material_densidade_nova",
+        )
+        col_m3, col_m4 = st.columns(2)
+        if col_m3.button("Salvar tipo"):
+            try:
+                banco.salvar_material(conexao, nome_novo, densidade_nova)
+                st.success(f"Tipo salvo: {nome_novo.strip()}.")
+                st.rerun()
+            except ValueError as erro:
+                st.error(str(erro))
+        if col_m4.button("Excluir tipo selecionado") and len(materiais) > 1:
+            banco.excluir_material(conexao, material)
+            st.session_state.pop("material_selecionado", None)
+            st.rerun()
+
     col4, col5 = st.columns(2)
     if "densidade_input" not in st.session_state:
         st.session_state["densidade_input"] = DENSIDADE_PADRAO
     densidade = col4.number_input(
         "Densidade aparente (t/m³)", 0.1, 3.0, step=0.01,
         key="densidade_input",
-        help="Sucata tem muito vazio entre as peças. Material leve e "
-             "volumoso fica abaixo de 0,8; sucata pesada, acima.",
+        help="Vem do tipo de material selecionado e pode ser ajustada "
+             "na mão. Sucata tem muito vazio entre as peças: cavaco e "
+             "chapa ficam bem abaixo de 1,0; shredder, perto ou acima.",
     )
     incerteza = col5.number_input(
         "Incerteza (± %)", 0.0, 60.0, INCERTEZA_PADRAO_PCT, step=5.0,
@@ -163,6 +231,7 @@ with aba_estimar:
             peso_central_t=resultado.peso_central_t,
             peso_min_t=resultado.peso_min_t,
             peso_max_t=resultado.peso_max_t,
+            material=material,
         )
         st.success("Medição registrada. Veja na aba Histórico.")
 
@@ -172,9 +241,17 @@ with aba_historico:
         st.info("Nenhuma medição registrada ainda.")
     else:
         baias = sorted({m["baia"] for m in medicoes})
-        filtro = st.selectbox("Baia", ["Todas"] + baias)
+        col_f1, col_f2 = st.columns(2)
+        filtro = col_f1.selectbox("Baia", ["Todas"] + baias)
         if filtro != "Todas":
             medicoes = banco.listar(conexao, filtro)
+        tipos = sorted({m.get("material") or "—" for m in medicoes})
+        filtro_tipo = col_f2.selectbox("Material", ["Todos"] + tipos)
+        if filtro_tipo != "Todos":
+            medicoes = [
+                m for m in medicoes
+                if (m.get("material") or "—") == filtro_tipo
+            ]
 
         st.subheader("Evolução do peso estimado (t)")
         st.line_chart(
@@ -189,6 +266,7 @@ with aba_historico:
                 {
                     "Data": m["data"],
                     "Baia": m["baia"],
+                    "Material": m.get("material") or "—",
                     "Enchimento (%)": formatar_numero_br(m["percentual"], 0),
                     "Formato": ROTULOS_FORMATO.get(m.get("formato"), "—"),
                     "Densidade (t/m³)": formatar_numero_br(m["densidade_t_m3"], 2),
@@ -217,9 +295,31 @@ with aba_calibracao:
         "densidade com dado real, em vez de manter o valor de partida."
     )
 
-    calibracoes = banco.listar_calibracoes(conexao)
-    resumo = analisar_calibracoes(calibracoes)
+    materiais_cal = banco.listar_materiais(conexao)
+    nomes_cal = [m["nome"] for m in materiais_cal]
+    material_cal = st.selectbox(
+        "Material da calibração",
+        nomes_cal or ["(sem tipos cadastrados)"],
+        index=nomes_cal.index(material) if material in nomes_cal else 0,
+        help="Cada material calibra a própria densidade. Sem "
+             "calibração do tipo, o app mostra a referência geral, "
+             "avisando.",
+    )
+    calibracoes_todas = banco.listar_calibracoes(conexao)
+    resumo, usou_fallback = analisar_calibracoes_por_material(
+        calibracoes_todas, material_cal
+    )
+    calibracoes = (
+        calibracoes_todas if usou_fallback else
+        [c for c in calibracoes_todas if c.get("material") == material_cal]
+    )
     simuladas = sum(1 for c in calibracoes if c["simulado"])
+    if usou_fallback and resumo.total:
+        st.caption(
+            f"Ainda não há calibração de {material_cal} — mostrando a "
+            "referência geral de todos os materiais. Registre uma "
+            "pesagem desse tipo para calibrar a densidade dele."
+        )
 
     if resumo.total:
         col_a, col_b, col_c = st.columns(3)
@@ -262,13 +362,20 @@ with aba_calibracao:
                     "pesagem só pode ter sido um monte fora do padrão. "
                     "Junte mais pesagens antes de confiar no ajuste."
                 )
+            def _aplicar_calibrada():
+                valor = round(resumo.densidade_calibrada, 2)
+                st.session_state["densidade_input"] = valor
+                if not usou_fallback:
+                    # a densidade calibrada vira o padrão do tipo
+                    banco.salvar_material(conexao, material_cal, valor)
+
             st.button(
                 "Aplicar densidade calibrada na estimativa",
-                on_click=lambda: st.session_state.update(
-                    densidade_input=round(resumo.densidade_calibrada, 2)
-                ),
+                on_click=_aplicar_calibrada,
                 help="Troca a densidade da aba Estimar pelo valor "
-                     "calibrado. Você continua podendo ajustar na mão.",
+                     "calibrado e, havendo calibração do tipo, atualiza "
+                     "o padrão dele no catálogo. Você continua podendo "
+                     "ajustar na mão.",
             )
 
         st.subheader("Erro da estimativa por calibração (%)")
@@ -287,6 +394,7 @@ with aba_calibracao:
                 {
                     "Data": c["data"],
                     "Baia": c["baia"],
+                    "Material": c.get("material") or "—",
                     "Estimado (t)": formatar_numero_br(c["peso_estimado_t"]),
                     "Real balança (t)": formatar_numero_br(c["peso_real_t"]),
                     "Erro (t)": formatar_numero_br(c["erro_t"]),
@@ -326,6 +434,7 @@ with aba_calibracao:
             format_func=lambda i: rotulos[i],
         )
         medicao_escolhida = next(m for m in medicoes_cal if m["id"] == id_escolhido)
+        material_registro = medicao_escolhida.get("material") or material_cal
         baia_cal = medicao_escolhida["baia"]
         volume_cal = medicao_escolhida["volume_m3"]
         densidade_cal = medicao_escolhida["densidade_t_m3"]
@@ -338,6 +447,7 @@ with aba_calibracao:
     else:
         if modo_cal == "Medição registrada":
             st.info("Nenhuma medição registrada ainda — informe os valores.")
+        material_registro = material_cal
         col_d, col_e = st.columns(2)
         baia_cal = col_d.text_input("Baia da calibração", "Baia 1")
         estimado_cal = col_e.number_input(
@@ -373,6 +483,7 @@ with aba_calibracao:
                 peso_estimado_t=estimado_cal,
                 peso_real_t=peso_real_cal,
                 medicao_id=medicao_escolhida["id"] if medicao_escolhida else None,
+                material=material_registro,
             )
             st.success(
                 f"Calibração registrada: erro de "

@@ -77,12 +77,15 @@ class TestBancoCalibracao(unittest.TestCase):
     def test_exemplos_simulados_e_registro(self):
         conexao = banco.conectar(":memory:")
         exemplos = banco.listar_calibracoes(conexao)
-        self.assertEqual(len(exemplos), 5)
+        self.assertEqual(len(exemplos), 7)
         self.assertTrue(all(c["simulado"] for c in exemplos))
-        # exemplos têm viés negativo: densidade 0,80 subestima o material
-        resumo = analisar_calibracoes(exemplos)
+        # exemplos do shredder têm viés negativo: estimar com 0,90
+        # subestima o material, cuja densidade real fica perto de 0,98
+        shredder = [c for c in exemplos
+                    if c["material"] == "Shredder (sucata triturada)"]
+        resumo = analisar_calibracoes(shredder)
         self.assertLess(resumo.vies_pct, 0)
-        self.assertGreater(resumo.densidade_calibrada, 0.80)
+        self.assertGreater(resumo.densidade_calibrada, 0.90)
         self.assertLess(
             resumo.erro_medio_abs_pct_calibrado, resumo.erro_medio_abs_pct
         )
@@ -92,7 +95,7 @@ class TestBancoCalibracao(unittest.TestCase):
             densidade_usada=0.80, peso_estimado_t=816.0, peso_real_t=887.0,
         )
         todas = banco.listar_calibracoes(conexao)
-        self.assertEqual(len(todas), 6)
+        self.assertEqual(len(todas), 8)
         self.assertEqual(todas[-1]["simulado"], 0)
         self.assertAlmostEqual(todas[-1]["erro_t"], -71.0)
 

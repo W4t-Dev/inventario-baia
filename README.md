@@ -46,13 +46,19 @@ Exemplo: baia 60% cheia são 4,8 metros de altura e a caixa tem
 e a faixa, com margem de ±20%, vai de 652,8 a 979,2 t.
 
 Com o volume estimado, o app converte para peso usando a densidade aparente
-do material, em toneladas por metro cúbico. O padrão é 0,8, um meio-termo
-para sucata solta, e dá para ajustar. O resultado sai como faixa, com margem
-configurável (padrão de ±20%), porque um número único passaria uma precisão
-que a estimativa não tem.
+do material, em toneladas por metro cúbico. Como sai material diferente da
+mesma baia, cada tipo tem a sua densidade cadastrada num catálogo editável:
+shredder (sucata triturada), sucata pesada, sucata mista/leve, chapa e
+estamparia, cavaco — e dá para adicionar, editar e excluir tipos. Ao
+selecionar o material, a densidade dele preenche o campo e continua
+ajustável na mão. Os valores iniciais são genéricos, para calibrar: o
+shredder, por exemplo, costuma ficar entre 0,9 e 1,2 t/m³ na literatura de
+sucata, então o padrão dele é 1,00; cavaco e chapa ficam bem abaixo disso.
+O resultado sai como faixa, com margem configurável (padrão de ±20%),
+porque um número único passaria uma precisão que a estimativa não tem.
 
 Cada medição pode ser salva num banco SQLite local, com data, baia,
-enchimento, formato do monte, densidade usada e peso estimado. A aba de histórico mostra a
+material, enchimento, formato do monte, densidade usada e peso estimado. A aba de histórico mostra a
 evolução do peso ao longo do tempo e a tabela das medições. As medições de
 exemplo que já vêm no app são simuladas e estão marcadas como simuladas.
 
@@ -80,10 +86,17 @@ pesagem só pode ter sido um monte fora do padrão. E a densidade calibrada
 absorve também parte do erro do fator de formato — ela calibra o
 conjunto, não a densidade pura do material.
 
-Nos exemplos simulados que vêm no app, a estimativa com densidade 0,80
-fica sistematicamente abaixo da balança; a calibração aponta densidade
-perto de 0,87 e o erro médio cai de cerca de 7,6% para menos de 1%.
-São números fictícios, só para mostrar o mecanismo funcionando.
+A calibração é separada por material: shredder e cavaco não podem dividir
+a mesma média, senão os dois calibram errado. Se um tipo ainda não tem
+pesagem registrada, o app mostra a referência geral, avisando que é geral.
+Ao aplicar a densidade calibrada, ela vira o novo padrão daquele tipo no
+catálogo.
+
+Nos exemplos simulados que vêm no app, o shredder estimado com densidade
+0,90 fica sistematicamente abaixo da balança; a calibração dele aponta
+perto de 0,98 e o erro médio cai para menos de 1%. A sucata mista dos
+exemplos calibra perto de 0,66. São números fictícios, só para mostrar o
+mecanismo funcionando.
 
 ## Como rodar
 
@@ -113,8 +126,8 @@ python -m unittest discover -s tests
 
 ## Para onde quero levar
 
-- Densidade por tipo de sucata, cadastrada e ajustável por material, em vez
-  de um valor único para tudo — com a calibração separada por material.
+- Estimativa por foto: fotografar a baia de um ponto fixo e estimar o
+  enchimento com OpenCV, em vez de julgar só no olho.
 - Calibrar os fatores de formato com medição real, em vez de manter os
   valores de partida. Hoje a densidade calibrada absorve parte desse erro.
 - Perfil do monte: em vez de uma altura única e um fator, medir a altura

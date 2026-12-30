@@ -234,3 +234,21 @@ def formatar_numero_br(valor: float | None, casas: int = 1) -> str:
 
 def formatar_faixa_br(minimo: float, maximo: float, unidade: str = "t") -> str:
     return f"{formatar_numero_br(minimo)}–{formatar_numero_br(maximo)} {unidade}"
+
+
+def analisar_calibracoes_por_material(
+    calibracoes: list[dict], material: str | None
+) -> tuple[ResumoCalibracao, bool]:
+    """Resumo das calibrações de um tipo de material.
+
+    Retorna (resumo, usou_fallback). Se o material ainda não tem
+    calibração própria, cai para o resumo geral de todos os materiais
+    (usou_fallback=True) — melhor uma referência geral, avisada, do
+    que nenhuma. Cada material tem sua densidade: misturar shredder
+    com cavaco na mesma média calibraria os dois errado.
+    """
+    if material:
+        do_material = [c for c in calibracoes if c.get("material") == material]
+        if do_material:
+            return analisar_calibracoes(do_material), False
+    return analisar_calibracoes(calibracoes), True
