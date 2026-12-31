@@ -124,6 +124,17 @@ Testes da lógica de cálculo:
 python -m unittest discover -s tests
 ```
 
+Também dá para rodar com Docker, sem instalar nada na máquina:
+
+```bash
+docker build -t inventario-baia .
+docker run --rm -p 8501:8501 inventario-baia
+```
+
+Depois é abrir `http://localhost:8501`. O banco SQLite fica dentro do
+container, na pasta `dados/`; para guardar as medições entre uma execução
+e outra, monte um volume nessa pasta.
+
 ## Limitações, sem maquiagem
 
 - Os fatores de formato (1,00 / 0,85 / 0,70) são estimativas de partida.

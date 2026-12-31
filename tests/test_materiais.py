@@ -69,7 +69,9 @@ class TestCalibracaoPorMaterial(unittest.TestCase):
             volume_m3=1020.0, peso_central_t=1020.0, peso_min_t=816.0,
             peso_max_t=1224.0, material="Shredder (sucata triturada)",
         )
-        ultima = banco.listar(conexao)[-1]
+        # filtra os exemplos simulados: eles usam a data de hoje e a
+        # listagem ordena por data, então o último nem sempre é o nosso
+        ultima = [m for m in banco.listar(conexao) if not m["simulado"]][-1]
         self.assertEqual(ultima["material"], "Shredder (sucata triturada)")
         # exemplos simulados distribuídos entre tipos
         tipos = {m["material"] for m in banco.listar(conexao) if m["simulado"]}
@@ -98,7 +100,8 @@ class TestOcupacaoAlturaNoBanco(unittest.TestCase):
                 peso_min_t=r.peso_min_t, peso_max_t=r.peso_max_t,
                 material="Shredder (sucata triturada)",
             )
-            ultima = _banco.listar(conexao)[-1]
+            ultima = [m for m in _banco.listar(conexao)
+                      if not m["simulado"]][-1]
             self.assertEqual(ultima["ocupacao_pct"], 25.0)
             self.assertEqual(ultima["altura_m"], 5.0)
             self.assertAlmostEqual(ultima["volume_m3"], 265.625)

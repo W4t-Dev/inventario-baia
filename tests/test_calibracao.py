@@ -96,8 +96,9 @@ class TestBancoCalibracao(unittest.TestCase):
         )
         todas = banco.listar_calibracoes(conexao)
         self.assertEqual(len(todas), 8)
-        self.assertEqual(todas[-1]["simulado"], 0)
-        self.assertAlmostEqual(todas[-1]["erro_t"], -71.0)
+        # os exemplos usam datas relativas a hoje; pega a nossa pelo flag
+        nossa = [c for c in todas if not c["simulado"]][-1]
+        self.assertAlmostEqual(nossa["erro_t"], -71.0)
 
     def test_registro_invalido(self):
         conexao = banco.conectar(":memory:")
